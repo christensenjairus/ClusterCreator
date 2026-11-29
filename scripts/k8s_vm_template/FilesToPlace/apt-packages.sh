@@ -7,6 +7,28 @@ set +a # stop automatically exporting
 # Set non-interactive mode for apt commands
 export DEBIAN_FRONTEND=noninteractive
 
+# Keep the template locale in both the installer environment and /etc/environment.
+export LANGUAGE=en_US LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 LC_CTYPE=en_US.UTF-8
+(
+    set -e
+    touch /etc/environment
+    tmp=$(mktemp /etc/.environment.XXXXXXXX)
+    trap 'rm -f "$tmp"' EXIT
+    cp --preserve=all /etc/environment "$tmp"
+    awk '
+        /^[[:blank:]]*(export[[:blank:]]+)?(LANGUAGE|LANG|LC_ALL|LC_CTYPE)=/ { next }
+        { print }
+        END {
+            print "LANGUAGE=" ENVIRON["LANGUAGE"]
+            print "LANG=" ENVIRON["LANG"]
+            print "LC_ALL=" ENVIRON["LC_ALL"]
+            print "LC_CTYPE=" ENVIRON["LC_CTYPE"]
+        }
+    ' /etc/environment > "$tmp"
+    mv -f "$tmp" /etc/environment
+)
+if (( $? != 0 )); then exit 1; fi
+
 # install all locales, gpg, bc (essentials for scripts to work)
 apt install -y \
   locales-all \
@@ -14,9 +36,6 @@ apt install -y \
   bc \
   apt-transport-https
 
-# generate locales
-echo -e "export LANGUAGE=en_US\nexport LANG=en_US.UTF-8\nexport LC_ALL=en_US.UTF-8\nexport LC_CTYPE=en_US.UTF-8" >> /etc/environment
-source /etc/environment
 locale-gen en_US.UTF-8
 dpkg-reconfigure --frontend=noninteractive locales
 touch /var/lib/cloud/instance/locale-check.skip
